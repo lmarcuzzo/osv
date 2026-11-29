@@ -6,7 +6,7 @@ OUT=out
 # Ncurses
 NCURSES_VERSION=5.9
 NCURSES_FOLDER=ncurses-$(NCURSES_VERSION)
-NCURSES_DOWNLOAD=http://ftp.gnu.org/pub/gnu/ncurses/$(NCURSES_FOLDER).tar.gz
+NCURSES_DOWNLOAD=https://ftp.gnu.org/pub/gnu/ncurses/$(NCURSES_FOLDER).tar.gz
 NCURSES_ARCHIVE=download/$(NCURSES_FOLDER).tar.gz
 NCURSES_BUILD=$(BUILD)/$(NCURSES_FOLDER)
 
@@ -35,7 +35,7 @@ $(NCURSES_BUILD)/configure: $(NCURSES_ARCHIVE) | $(BUILD)
 
 $(NCURSES_ARCHIVE): | $(DOWNLOAD)
 	cd $(DOWNLOAD) && \
-	 curl --remote-name --remote-time $(NCURSES_DOWNLOAD)
+	 curl --location --remote-name --remote-time $(NCURSES_DOWNLOAD)
 
 $(TI_VT100): $(MAIN)
 	@mkdir -p $(OUT)/terminfo

@@ -7,7 +7,7 @@ BUILD=build
 # libedit
 LE_VERSION=20140620-3.1
 LE_FOLDER=libedit-$(LE_VERSION)
-LE_DOWNLOAD=http://thrysoee.dk/editline/libedit-$(LE_VERSION).tar.gz
+LE_DOWNLOAD=https://thrysoee.dk/editline/libedit-$(LE_VERSION).tar.gz
 LE_ARCHIVE=download/$(LE_FOLDER).tar.gz
 LE_BUILD=$(BUILD)/$(LE_FOLDER)
 
@@ -30,7 +30,7 @@ $(LE_BUILD)/configure: $(LE_ARCHIVE) | $(BUILD)
 
 $(LE_ARCHIVE): | $(DOWNLOAD)
 	cd $(DOWNLOAD) && \
-		curl --remote-name --remote-time $(LE_DOWNLOAD)
+		curl --location --remote-name --remote-time $(LE_DOWNLOAD)
 
 $(DOWNLOAD) $(BUILD):
 	@mkdir -p $@

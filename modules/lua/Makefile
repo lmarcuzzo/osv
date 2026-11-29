@@ -9,7 +9,7 @@ LUA_V=5.2
 # Archive details
 LUA_VERSION=5.2.3
 LUA_FOLDER=lua-$(LUA_VERSION)
-LUA_DOWNLOAD=http://www.lua.org/ftp/$(LUA_FOLDER).tar.gz
+LUA_DOWNLOAD=https://www.lua.org/ftp/$(LUA_FOLDER).tar.gz
 LUA_ARCHIVE=download/$(LUA_FOLDER).tar.gz
 
 # Lua sources for dependencies
@@ -48,7 +48,7 @@ $(LUA_BIN): $(MAIN) | $(BDIR)
 
 $(LUA_ARCHIVE): | $(DOWNLOAD)
 	cd $(DOWNLOAD) && \
-	 curl --remote-name --remote-time $(LUA_DOWNLOAD)
+	 curl --location --remote-name --remote-time $(LUA_DOWNLOAD)
 
 $(SRCS): $(LUA_ARCHIVE)
 	tar -Oxzf $< $(LUA_FOLDER)/$@ > $@
@@ -60,7 +60,7 @@ $(DOWNLOAD) $(BUILD) $(LDIR) $(CDIR) $(BDIR):
 LuaRocks_V=2.1.2
 LuaRocks_F=luarocks-$(LuaRocks_V)
 LuaRocks_A=$(LuaRocks_F).tar.gz
-LuaRocks_D=http://luarocks.org/releases/$(LuaRocks_A)
+LuaRocks_D=https://luarocks.org/releases/$(LuaRocks_A)
 
 $(LUA_ROCKS_BIN): $(LUA_BIN) $(BUILD)/$(LuaRocks_F)/src/luarocks
 	cd $(BUILD)/$(LuaRocks_F) && \
@@ -95,6 +95,7 @@ $(LDIR)/socket/core.so: $(LUA_ROCKS_BIN)
 LuaJSON: $(CDIR)/json.lua
 
 $(CDIR)/json.lua: $(LUA_ROCKS_BIN)
+	out/bin/luarocks install lpeg 0.12
 	out/bin/luarocks install luajson 1.3.3
 
 # == Lua_stdlib ==
