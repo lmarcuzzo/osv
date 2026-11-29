@@ -1,0 +1,9 @@
+/usr/lib/libosvnet.so: /work/osv/build/release.x64/modules/click/libosvnet.so
+/click: /work/osv/build/release.x64/modules/click/click
+/click_confs/t_native_fwd.click: /work/click-on-osv/tests/confs/t_native_fwd.click
+/click_confs/firewall.click: /work/click-on-osv/click_confs/firewall.click
+/click_confs/forward.click: /work/click-on-osv/click_confs/forward.click
+/click_confs/print.click: /work/click-on-osv/click_confs/print.click
+/click_confs/shaper.click: /work/click-on-osv/click_confs/shaper.click
+/click_confs/simple_dhcp_server.click: /work/click-on-osv/click_confs/simple_dhcp_server.click
+/click_confs/static_router.click: /work/click-on-osv/click_confs/static_router.click

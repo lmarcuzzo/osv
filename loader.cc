@@ -169,6 +169,7 @@ static bool opt_verbose = false;
 static std::string opt_chdir;
 static bool opt_bootchart = false;
 static std::vector<std::string> opt_ip;
+static std::vector<std::string> opt_dhcp_ifaces;
 static std::string opt_defaultgw;
 static std::string opt_nameserver;
 static std::string opt_redirect;
@@ -223,6 +224,8 @@ static void usage()
         "                        the various operations\n\n"
 #if CONF_networking_stack
         "  --ip=arg              set static IP on NIC\n"
+        "  --dhcp-iface=arg      run DHCP only on these NICs (comma separated,\n"
+        "                        may repeat); other NICs come up without an IP\n"
         "  --defaultgw=arg       set default gateway address\n"
         "  --nameserver=arg      set nameserver address\n"
 #endif
@@ -390,6 +393,14 @@ static void parse_options(int loader_argc, char** loader_argv)
             printf("Ignoring '--cwd' options after the first.");
         }
         opt_chdir = v.front();
+    }
+
+    if (options::option_value_exists(options_values, "dhcp-iface")) {
+        for (auto& v : options::extract_option_values(options_values, "dhcp-iface")) {
+            std::vector<std::string> names;
+            osv::split(names, v, ",", true);
+            opt_dhcp_ifaces.insert(opt_dhcp_ifaces.end(), names.begin(), names.end());
+        }
     }
 
     if (options::option_value_exists(options_values, "ip")) {
@@ -669,6 +680,7 @@ void* do_main_thread(void *_main_args)
     if (has_if) {
 #if CONF_networking_dhcp
         if (opt_ip.size() == 0) {
+            dhcp_set_interfaces(opt_dhcp_ifaces);
             dhcp_start(true);
         } else {
 #endif

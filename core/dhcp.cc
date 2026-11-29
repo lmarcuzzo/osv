@@ -61,6 +61,26 @@ int dhcp_hook_rx(struct mbuf* m)
     return 1;
 }
 
+static std::vector<std::string> dhcp_allowed_ifaces;
+
+void dhcp_set_interfaces(const std::vector<std::string>& ifnames)
+{
+    dhcp_allowed_ifaces = ifnames;
+}
+
+static bool dhcp_iface_allowed(struct ifnet* ifp)
+{
+    if (dhcp_allowed_ifaces.empty()) {
+        return true;
+    }
+    for (auto& name : dhcp_allowed_ifaces) {
+        if (name == ifp->if_xname) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void dhcp_start(bool wait)
 {
     // Initialize the global DHCP worker
@@ -764,7 +784,8 @@ namespace dhcp {
         IFNET_RLOCK();
         TAILQ_FOREACH(ifp, &V_ifnet, if_link) {
             if ( (!(ifp->if_flags & IFF_DYING)) &&
-                 (!(ifp->if_flags & IFF_LOOPBACK)) ) {
+                 (!(ifp->if_flags & IFF_LOOPBACK)) &&
+                 dhcp_iface_allowed(ifp) ) {
                 _universe.insert(std::make_pair(ifp,
                     new dhcp_interface_state(ifp)));
             }

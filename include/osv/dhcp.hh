@@ -10,6 +10,7 @@
 
 #include <list>
 #include <vector>
+#include <string>
 
 #include <bsd/sys/sys/mbuf.h>
 #include <bsd/sys/netinet/in.h>
@@ -27,6 +28,10 @@ void dhcp_start(bool wait);
 void dhcp_release();
 void dhcp_renew(bool wait);
 }
+
+// Restrict DHCP to the named interfaces (empty = all, the default).
+// Set from the --dhcp-iface boot option; must be called before dhcp_start().
+void dhcp_set_interfaces(const std::vector<std::string>& ifnames);
 
 namespace dhcp {
 
