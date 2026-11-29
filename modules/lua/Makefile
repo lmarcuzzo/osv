@@ -95,6 +95,7 @@ $(LDIR)/socket/core.so: $(LUA_ROCKS_BIN)
 LuaJSON: $(CDIR)/json.lua
 
 $(CDIR)/json.lua: $(LUA_ROCKS_BIN)
+	out/bin/luarocks install lpeg 0.12
 	out/bin/luarocks install luajson 1.3.3
 
 # == Lua_stdlib ==
