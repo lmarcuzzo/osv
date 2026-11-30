@@ -16,6 +16,10 @@ CLICK_SRC ?= $(abspath $(src)/../click)
 CLICK_BUILD := $(module_out)/click-build
 CLICK_CONFIGURE_FLAGS ?=
 # Kept in a variable: $(call quiet, ...) would split on the comma of -Wl,
+# -z now: resolve every symbol at load time.  osvnet code runs on the driver's
+# receive thread and inside wait_until() predicates, where preemption may be
+# off; a lazy PLT lookup there fails (assert in elf::resolve_pltgot).
+OSVNET_LDFLAGS := -shared -Wl,-z,now
 CLICK_LDFLAGS := -shared -L$(module_out) -Wl,--no-as-needed -losvnet
 
 CXXFLAGS = -g -Wall -O2 -fPIC -std=$(conf_cxx_level) -D __BSD_VISIBLE=1 -D _KERNEL=1 $(COMMON)
@@ -27,7 +31,7 @@ $(module_out)/osvnet.o: osvnet.cc include/osvnet.h
 	$(call quiet, $(CXX) $(CXXFLAGS) -c -o $@ $<, CXX osvnet.cc)
 
 $(module_out)/libosvnet.so: $(module_out)/osvnet.o
-	$(call quiet, $(CXX) $(CXXFLAGS) -shared -o $@ $^, LINK libosvnet.so)
+	$(call quiet, $(CXX) $(CXXFLAGS) $(OSVNET_LDFLAGS) -o $@ $^, LINK libosvnet.so)
 
 # Click is configured out of tree, so the source tree stays clean.
 $(CLICK_BUILD)/config.status: $(CLICK_SRC)/configure

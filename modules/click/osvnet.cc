@@ -10,6 +10,7 @@
 #include <osv/app.hh>
 #include <osv/debug.h>
 #include <osv/mutex.h>
+#include <osv/sched.hh>
 
 #include <bsd/porting/netport.h>
 #include <bsd/sys/sys/param.h>
@@ -49,6 +50,7 @@ public:
             return false;
         }
         _slots[_tail++ & _mask] = m;
+        _count.store(_tail - _head, std::memory_order_seq_cst);
         return true;
     }
     mbuf* pop() {
@@ -56,17 +58,19 @@ public:
         if (_head == _tail) {
             return nullptr;
         }
-        return _slots[_head++ & _mask];
+        mbuf* m = _slots[_head++ & _mask];
+        _count.store(_tail - _head, std::memory_order_seq_cst);
+        return m;
     }
-    unsigned size() {
-        SCOPE_LOCK(_lock);
-        return _tail - _head;
-    }
+    // Lock-free reads: usable in a wait_until() predicate, which must not sleep.
+    unsigned size() const { return _count.load(std::memory_order_seq_cst); }
+    unsigned capacity() const { return _mask + 1; }
 private:
     mutex _lock;
     std::vector<mbuf*> _slots;
     unsigned _mask = 0;
     unsigned _head = 0, _tail = 0;
+    std::atomic<unsigned> _count{0};
 };
 
 struct queue_state {
@@ -75,6 +79,9 @@ struct queue_state {
     osvnet_notify_fn notify = nullptr;
     void* arg = nullptr;
     std::atomic<uint64_t> queued{0}, dropped{0};
+    // Driver receive thread sleeping until the ring has room (see hook_input).
+    std::atomic<sched::thread*> waiter{nullptr};
+    std::atomic<uint64_t> waits{0};
 };
 
 } // namespace
@@ -129,10 +136,32 @@ void hook_input(struct ifnet* ifp, struct mbuf* m)
         return;
     }
     queue_state& qs = p->q[OSVNET_DEVICE_RX];
-    if (qs.active.load(std::memory_order_acquire)) {
-        enqueue(p, qs, m);
-    } else {
-        p->orig_input(ifp, m);
+    // Back-pressure: hook_input runs on the driver's receive thread.  When
+    // Click's ring is full, that thread sleeps here instead of dropping the
+    // frame, so it stops taking frames from the NIC; the NIC (the host, for
+    // virtio) drops the excess without costing guest CPU.  Click wakes it
+    // when the ring is half empty (osvnet_burst).
+    while (qs.active.load(std::memory_order_acquire)) {
+        if (qs.ring.size() < qs.ring.capacity() || !sched::preemptable()) {
+            enqueue(p, qs, m);
+            return;
+        }
+        auto half = qs.ring.capacity() / 2;
+        qs.waits.fetch_add(1, std::memory_order_relaxed);
+        qs.waiter.store(sched::thread::current(), std::memory_order_seq_cst);
+        sched::thread::wait_until([&] {
+            return qs.ring.size() <= half || !qs.active.load(std::memory_order_acquire);
+        });
+        qs.waiter.store(nullptr, std::memory_order_seq_cst);
+    }
+    p->orig_input(ifp, m);
+}
+
+// Wakes the receive thread sleeping in hook_input, if any.
+void wake_waiter(queue_state& qs)
+{
+    if (sched::thread* t = qs.waiter.load(std::memory_order_seq_cst)) {
+        t->wake();
     }
 }
 
@@ -215,6 +244,7 @@ void osvnet_close(osvnet_port* p)
     }
     for (int q = 0; q < 2; q++) {
         p->q[q].active.store(false, std::memory_order_release);
+        wake_waiter(p->q[q]);
     }
     struct ifnet* ifp = p->ifp;
     if (ifp->if_input == hook_input) {
@@ -281,6 +311,7 @@ void osvnet_capture_stop(osvnet_port* p, enum osvnet_queue q)
     SCOPE_LOCK(ports_lock);
     queue_state& qs = p->q[q];
     qs.active.store(false, std::memory_order_release);
+    wake_waiter(qs);
     qs.notify = nullptr;
     drain(qs.ring);
 }
@@ -315,6 +346,9 @@ unsigned osvnet_burst(osvnet_port* p, enum osvnet_queue q,
             frames[i].cookie = malloc_cookie(buf);
         }
         i++;
+    }
+    if (q == OSVNET_DEVICE_RX && qs.ring.size() <= qs.ring.capacity() / 2) {
+        wake_waiter(qs);
     }
     return i;
 }
