@@ -328,7 +328,7 @@ void application::main()
     // loaded earlier most likely by parent thread in application constructor.
     // Effectively the ELF initialization has been delayed until this moment
     // for reasons explained in application::application().
-    elf::get_program()->init_library(_args.size(), _argv.get());
+    elf::get_program()->init_library(_lib.get(), _args.size(), _argv.get());
     sched::thread::current()->set_name(_command);
 
     if (_lib->is_statically_linked_executable() || _lib->is_linux_dl()) {

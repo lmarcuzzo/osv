@@ -634,8 +634,11 @@ public:
      * Any arguments passed in are relayed to the init functions. Right now
      * the only place that explicitly invokes init_library is application::main()
      * method which also passes any argv passed to the application.
+     *
+     * \param[in] lib  The object returned by get_library(): only the objects
+     *                 loaded by that call are initialized.
      */
-    void init_library(int argc = 0, char **argv = nullptr);
+    void init_library(object* lib, int argc = 0, char **argv = nullptr);
 
     /**
      * Set the default search path for get_library().
@@ -712,8 +715,10 @@ private:
     friend elf::file::~file();
     friend class object;
     // this allows the objects resolved by get_library() get initialized
-    // by init_library() at arbitrary time later - the delayed initialization scenario
-    std::stack<std::vector<std::shared_ptr<object>>> _loaded_objects_stack;
+    // by init_library() at arbitrary time later - the delayed initialization scenario.
+    // Keyed by the object get_library() returned (not a stack): a delayed
+    // init runs in another thread, and a dlopen() can load in between.
+    std::unordered_map<object*, std::vector<std::shared_ptr<object>>> _pending_init;
 };
 
 extern void *missing_symbols_page_addr;

@@ -1569,14 +1569,14 @@ program::get_library(std::string name, std::vector<std::string> extra_path, bool
     // called right away or at some arbitrary time later.
     //
     // Because init_library() needs to access the library object itself and it's dependencies possibly
-    // later we push the loaded objects list on a _loaded_objects_stack member variable of the program.
+    // later we keep the loaded objects list in _pending_init, keyed by the returned object.
     //
-    // Since a library can load another one like java.so does in OSv, we want a stack
-    // structure so each init_library call gets it's corresponding list of objects to operate on.
+    // A delayed init_library() runs later in the application's own thread, while other
+    // threads may load libraries (e.g. dlopen() of httpserver plugins). A shared stack
+    // let each thread pop the other's list, so each call looks up its own list instead.
     //
     std::vector<std::shared_ptr<object>> loaded_objects;
     auto ret = load_object(name, extra_path, loaded_objects, dlopen);
-    _loaded_objects_stack.push(loaded_objects);
 
     // Relocate objects *after* loading all objects, otherwise, we cannot resolve circluar relocations.
     for (auto ef : loaded_objects) {
@@ -1589,21 +1589,31 @@ program::get_library(std::string name, std::vector<std::string> extra_path, bool
 
     if (ret) {
         ret->init_static_tls();
+        if (!loaded_objects.empty()) {
+            _pending_init[ret.get()] = std::move(loaded_objects);
+        }
     }
 
-    if (!delay_init) {
-        init_library();
+    if (!delay_init && ret) {
+        init_library(ret.get());
     }
 
     return ret;
 }
 
-void program::init_library(int argc, char** argv)
+void program::init_library(object* lib, int argc, char** argv)
 {
-    // Get the list of pointers to shared objects from stack before iterating on them
-    if(!_loaded_objects_stack.empty()) {
-        std::vector<std::shared_ptr<object>> loaded_objects =
-                _loaded_objects_stack.top();
+    // Take this load's own list under the lock, then run the init functions
+    // without it (they may load more libraries).
+    std::vector<std::shared_ptr<object>> loaded_objects;
+    WITH_LOCK(_mutex) {
+        auto it = _pending_init.find(lib);
+        if (it != _pending_init.end()) {
+            loaded_objects = std::move(it->second);
+            _pending_init.erase(it);
+        }
+    }
+    {
         //
         // After loading the object and all its needed objects, run these objects'
         // init functions in reverse order (so those of deepest needed object runs
@@ -1618,7 +1628,6 @@ void program::init_library(int argc, char** argv)
         for (unsigned i = 0; i < size; i++) {
             loaded_objects[i]->set_visibility(Public);
         }
-        _loaded_objects_stack.pop();
     }
 }
 
