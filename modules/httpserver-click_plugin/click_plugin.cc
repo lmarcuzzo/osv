@@ -125,13 +125,24 @@ static std::string stop_click()
     return "Error while stopping";
 }
 
+// Rates (CPU, Net) are computed between two samples.  Requests closer than
+// this share the last sample, so several clients (browser tabs, scripts) do
+// not shorten each other's measurement window.
+static const long min_sample_interval_ms = 400;
+static json::Metrics last_metrics;
+static long last_metrics_ms = 0;
+
 static json::Metrics get_metrics()
 {
     std::lock_guard<std::mutex> guard(lock);
     using namespace std::chrono;
-    json::Metrics out;
-    out.time_ms = duration_cast<milliseconds>(osv::clock::wall::now().time_since_epoch()).count();
+    long now = duration_cast<milliseconds>(osv::clock::wall::now().time_since_epoch()).count();
     bool running = is_running_locked() && metrics;
+    if (running && last_metrics_ms && now - last_metrics_ms < min_sample_interval_ms) {
+        return last_metrics;
+    }
+    json::Metrics out;
+    out.time_ms = now;
     auto add = [&](int id, const char* name, long value) {
         json::Metric m;
         m.id = id;
@@ -144,6 +155,8 @@ static json::Metrics get_metrics()
     add(2, "Memory Usage", running ? metrics->getMemory() : 0);
     add(3, "Net TX", running ? metrics->getNetTX() : 0);
     add(4, "Net RX", running ? metrics->getNetRX() : 0);
+    last_metrics = out;
+    last_metrics_ms = running ? now : 0;
     return out;
 }
 
