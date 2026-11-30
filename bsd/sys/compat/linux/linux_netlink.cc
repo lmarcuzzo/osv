@@ -43,6 +43,29 @@
 #include <bsd/sys/compat/linux/linux_netlink.h>
 #include <bsd/sys/compat/linux/linux_socket.h>
 
+/*
+ * Linux reports the link type in ifinfomsg.ifi_type as an ARPHRD_* value,
+ * while BSD keeps an IFT_* value in if_data.ifi_type.  Linux programs (for
+ * example musl's getifaddrs(), which turns RTM_NEWLINK into AF_PACKET
+ * addresses with sll_hatype = ifi_type) expect ARPHRD_ETHER for Ethernet.
+ */
+#define LINUX_ARPHRD_ETHER	1
+#define LINUX_ARPHRD_LOOPBACK	772
+#define LINUX_ARPHRD_NONE	0xFFFE
+
+static unsigned short bsd_to_linux_arphrd(u_char ift)
+{
+	switch (ift) {
+	case IFT_ETHER:
+	case IFT_L2VLAN:
+		return LINUX_ARPHRD_ETHER;
+	case IFT_LOOP:
+		return LINUX_ARPHRD_LOOPBACK;
+	default:
+		return LINUX_ARPHRD_NONE;
+	}
+}
+
 #if !defined(offsetof)
 #define offsetof(TYPE, MEMBER) __builtin_offsetof (TYPE, MEMBER)
 #endif
@@ -546,7 +569,7 @@ netlink_process_getlink_msg(struct socket *so, struct nlmsghdr *nlm)
 		ifm = (struct ifinfomsg *) nlmsg_data(nlh);
 		ifm->ifi_family = AF_UNSPEC;
 		ifm->__ifi_pad = 0;
-		ifm->ifi_type = ifp->if_data.ifi_type;
+		ifm->ifi_type = bsd_to_linux_arphrd(ifp->if_data.ifi_type);
 		ifm->ifi_index = ifp->if_index;
 		ifm->ifi_flags = ifp->if_flags | ifp->if_drv_flags;
 		ifm->ifi_change = 0;

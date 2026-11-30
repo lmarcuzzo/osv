@@ -150,7 +150,13 @@ static json::Metrics get_metrics()
 static json::VNF_id get_vnf_desc()
 {
     json::VNF_id desc;
-    desc.id = desc.version = desc.name = desc.description = desc.provider = "";
+    // Assign one by one: json_element's copy assignment also copies the
+    // field name, so a chained a = b = "" would rename the fields.
+    desc.id = "";
+    desc.version = "";
+    desc.name = "";
+    desc.description = "";
+    desc.provider = "";
     std::lock_guard<std::mutex> guard(lock);
     if (is_running_locked()) {
         VNFHeader header;

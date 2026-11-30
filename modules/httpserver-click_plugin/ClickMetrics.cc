@@ -5,6 +5,7 @@
 #include <osv/sched.hh>
 
 #include <chrono>
+#include <cstdlib>
 #include <sys/statfs.h>
 #include <sys/sysinfo.h>
 
@@ -27,10 +28,16 @@ static long thread_cpu_ms(int id)
 }
 
 ClickMetrics::ClickMetrics(int click_thread_id, int control_port)
-    : _thread_id(click_thread_id),
+    : _thread_id(click_thread_id), _link_bps(DEFAULT_LINK_SPEED_BPS),
       _socket(new ControlSocket("127.0.0.1", control_port)),
       _prev_rx(0), _prev_tx(0)
 {
+    if (const char* v = getenv("CLICK_LINK_SPEED_BPS")) {
+        double bps = strtod(v, nullptr);
+        if (bps > 0) {
+            _link_bps = bps;
+        }
+    }
     findPorts();
     long t = now_ms();
     _prev_cpu_ms = _prev_rx_ms = _prev_tx_ms = t;
@@ -84,7 +91,7 @@ long ClickMetrics::rate(unsigned long long bytes, unsigned long long& prev_bytes
         return 0;
     }
     double bps = db * 8.0 * 1000.0 / dt;
-    long pct = (long) (bps * 100.0 / LINK_SPEED_BPS);
+    long pct = (long) (bps * 100.0 / _link_bps);
     return pct > 100 ? 100 : pct;
 }
 
