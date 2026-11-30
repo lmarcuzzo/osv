@@ -24,6 +24,7 @@
 #include <osv/debug.h>
 
 #include <osv/sched.hh>
+#include <osv/clock.hh>
 #include <osv/trace.hh>
 #include <osv/net_trace.hh>
 
@@ -175,6 +176,12 @@ static void if_init(void* xsc)
  * @param ifp
  * @param out_data
  */
+static int if_set_rx_poll(struct ifnet* ifp, uint64_t ns)
+{
+    static_cast<net*>(ifp->if_softc)->_rx_poll_ns.store(ns, std::memory_order_relaxed);
+    return 0;
+}
+
 static void if_getinfo(struct ifnet* ifp, struct if_data* out_data)
 {
     net* vnet = (net*)ifp->if_softc;
@@ -279,6 +286,7 @@ net::net(virtio_device& dev)
     _ifn->if_qflush = if_qflush;
     _ifn->if_init = if_init;
     _ifn->if_getinfo = if_getinfo;
+    _ifn->if_set_rx_poll = if_set_rx_poll;
     IFQ_SET_MAXLEN(&_ifn->if_snd, _txq.vqueue->size());
 
     _ifn->if_capabilities = 0;
@@ -461,6 +469,28 @@ bool net::bad_rx_csum(struct mbuf* m, struct net_hdr* hdr)
     return false;
 }
 
+// Adaptive polling: after the ring empties, keep checking it for
+// _rx_poll_ns before falling back to interrupts.  yield() between checks
+// lets other threads (Click) run on the same CPU.  True if frames arrived.
+bool net::poll_rx_ring()
+{
+    u64 ns = _rx_poll_ns.load(std::memory_order_relaxed);
+    if (!ns) {
+        return false;
+    }
+    vring* vq = _rxq.vqueue;
+    auto end = osv::clock::uptime::now() + std::chrono::nanoseconds(ns);
+    for (unsigned i = 0;; i++) {
+        if (vq->used_ring_not_empty()) {
+            return true;
+        }
+        if ((i & 63) == 63 && osv::clock::uptime::now() >= end) {
+            return false;
+        }
+        sched::thread::yield();
+    }
+}
+
 void net::receiver()
 {
     vring* vq = _rxq.vqueue;
@@ -471,8 +501,11 @@ void net::receiver()
 
     while (1) {
 
-        // Wait for rx queue (used elements)
-        virtio_driver::wait_for_queue(vq, &vring::used_ring_not_empty);
+        // Wait for rx queue (used elements); with a polling window, check
+        // the ring for a while first, interrupts still off.
+        if (!poll_rx_ring()) {
+            virtio_driver::wait_for_queue(vq, &vring::used_ring_not_empty);
+        }
         trace_virtio_net_rx_wake();
 
         _rxq.stats.rx_bh_wakeups++;

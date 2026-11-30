@@ -177,6 +177,12 @@ struct ifnet {
 	 * get the interface info and statistics including the one gathered by HW
 	 */
 	void (*if_getinfo)(struct ifnet *, struct if_data *);
+	/*
+	 * OSv: optional receive polling window, in ns (0 = off): after the
+	 * receive ring empties, the driver keeps checking it for this long
+	 * before it re-enables interrupts.  NULL when the driver lacks it.
+	 */
+	int (*if_set_rx_poll)(struct ifnet *, uint64_t ns);
 	classifier if_classifier;
 
 	struct	vnet *if_home_vnet;	/* where this ifnet originates from */

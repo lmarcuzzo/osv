@@ -423,6 +423,14 @@ int osvnet_host_rx(osvnet_port* p, const unsigned char* data, uint32_t len)
     return 0;
 }
 
+int osvnet_set_rx_poll(osvnet_port* p, uint32_t usec)
+{
+    if (!p->ifp->if_set_rx_poll) {
+        return -EOPNOTSUPP;
+    }
+    return -p->ifp->if_set_rx_poll(p->ifp, uint64_t(usec) * 1000);
+}
+
 void osvnet_get_stats(const osvnet_port* p, osvnet_stats* st)
 {
     for (int q = 0; q < 2; q++) {

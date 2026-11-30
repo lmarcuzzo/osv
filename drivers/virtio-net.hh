@@ -219,6 +219,9 @@ public:
     virtual u64 get_driver_features();
 
     void wait_for_queue(vring* queue);
+    // Adaptive receive polling (if_set_rx_poll): window in ns, 0 = off.
+    std::atomic<u64> _rx_poll_ns{0};
+    bool poll_rx_ring();
     bool bad_rx_csum(struct mbuf* m, struct net_hdr* hdr);
     void receiver();
     void fill_rx_ring();

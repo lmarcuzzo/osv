@@ -101,6 +101,11 @@ int osvnet_device_tx_frame(osvnet_port *port, void *cookie,
  * copied).  Returns 0 or -errno. */
 int osvnet_host_rx(osvnet_port *port, const unsigned char *data, uint32_t len);
 
+/* Receive polling window of the NIC, in microseconds (0 = off): after its
+ * receive ring empties the driver keeps checking it for this long before it
+ * sleeps on interrupts.  Returns 0, or -EOPNOTSUPP if the driver lacks it. */
+int osvnet_set_rx_poll(osvnet_port *port, uint32_t usec);
+
 void osvnet_get_stats(const osvnet_port *port, osvnet_stats *st);
 
 /* Register a callback run when OSv asks the calling application to terminate
