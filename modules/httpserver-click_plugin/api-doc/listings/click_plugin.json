@@ -1,0 +1,232 @@
+{
+    "apiVersion": "0.0.1",
+    "swaggerVersion": "1.2",
+    "basePath": "{{Protocol}}://{{Host}}",
+    "resourcePath": "/click_plugin",
+    "produces": [
+        "application/json"
+    ],
+    "apis": [
+        {
+            "path": "/click_plugin/version",
+            "operations": [
+                {
+                    "method": "GET",
+                    "summary": "Click Version",
+                    "type": "string",
+                    "nickname": "click_version",
+                    "produces": [
+                        "application/json"
+                    ],
+                    "parameters": [
+                    ],
+                    "deprecated": "false"
+                }
+
+            ]
+        },
+        {
+            "path": "/click_plugin/running",
+            "operations": [
+                {
+                    "method": "GET",
+                    "summary": "Running",
+                    "notes": "Return true if click is running",
+                    "type": "boolean",
+                    "nickname": "click_is_running",
+                    "produces": [
+                        "application/json"
+                    ],
+                    "parameters": [
+                    ],
+                    "deprecated": "false"
+                }
+            ]
+        },
+        {
+            "path": "/click_plugin/start",
+            "operations": [
+                {
+                    "method": "POST",
+                    "summary": "Start Click",
+                    "notes": "Return true if start is sucessful",
+                    "type": "boolean",
+                    "nickname": "click_start",
+                    "parameters": [
+                    ],
+                    "deprecated": "false"
+                }
+            ]
+        },
+        {
+            "path": "/click_plugin/stop",
+            "operations": [
+                {
+                    "method": "POST",
+                    "summary": "Stop Click",
+                    "notes": "Return true if stop is sucessful",
+                    "type": "boolean",
+                    "nickname": "click_stop",
+                    "parameters": [
+                    ],
+                    "deprecated": "false"
+                }
+            ]
+        },
+        {
+            "path": "/click_plugin/read_file",
+            "operations": [
+                {
+                    "method": "GET",
+                    "summary": "Returns File Content",
+                    "type": "string",
+                    "nickname": "click_read_file",
+                    "produces": [
+                        "application/json"
+                    ],
+                    "deprecated": "false"
+                }
+            ]
+        },
+        {
+            "path": "/click_plugin/write_file",
+            "operations": [
+                {
+                    "method": "POST",
+                    "summary": "Replace File Content or Create File",
+                    "type": "string",
+                    "nickname": "click_write_file",
+                    "produces": [
+                        "application/json"
+                    ],
+                    "parameters": [
+                        {"name": "path",
+                        "description": "File path string",
+                        "required": true,
+                        "allowMultiple": false,
+                        "type": "string",
+                        "paramType": "query"},
+                        {"name": "content",
+                        "description": "File content",
+                        "required": true,
+                        "allowMultiple": false,
+                        "type": "string",
+                        "paramType": "query"}
+                    ],
+                    "deprecated": "false"
+                }
+            ]
+        },
+        {
+            "path": "/click_plugin/vnf_identification",
+            "operations": [
+                {
+                    "method": "GET",
+                    "summary": "Return VNF IDs",
+                    "notes": "Return current VNF identification, if there is any, else return nothing",
+                    "type": "VNF_id",
+                    "nickname": "click_vnf_id",
+                    "produces": [
+                        "application/json"
+                    ],
+                    "parameters": [
+                    ],
+                    "deprecated": "false"
+                }
+            ]
+        },
+        {
+            "path": "/click_plugin/metrics",
+            "operations": [
+                {   "method": "GET",
+                    "summary": "Usage metrics from Click",
+                    "notes": "Return an array of metrics from the Click thread",
+                    "type": "Metrics",
+                    "nickname": "click_metrics",
+                    "produces": [
+                        "application/json"
+                    ],
+                    "parameters": [
+                    ],
+                    "deprecated": "false"
+                }
+            ]
+        },
+        {
+            "path": "/click_plugin/log",
+            "operations": [
+                {
+                    "method": "GET",
+                    "summary": "Returns Click Execution Log",
+                    "type": "string",
+                    "nickname": "click_log",
+                    "produces": [
+                        "application/json"
+                    ],
+                    "deprecated": "false"
+                }
+            ]
+        }
+    ],
+    "models" : {
+        "Metric": {
+           "id": "Metric",
+           "description": "Single Metric",
+               "properties": {
+                "id":{
+                    "type": "int",
+                    "description": "Unique identifier for each metric"
+                },
+                "value": {
+                    "type": "long",
+                    "description": "Value of current metric"
+                },
+                "name" : {
+                     "type": "string",
+                    "description": "Metric name"
+                }
+            }
+        },
+        "Metrics": {
+               "id":"Metrics",
+               "description": "List of all metrics",
+               "properties": {
+                "list": {
+                    "type": "array",
+                    "items": {"type": "Metric"},
+                    "description": "List of metric objects"
+                },
+                "time_ms": {
+                    "type": "long",
+                    "description": "Time when metrics were taken (milliseconds since epoch)"
+                }
+            }
+        },
+        "VNF_id": {
+           "id": "VNF_id",
+           "description": "Single VNF identification value",
+               "properties": {
+                "id": {
+                    "type": "string",
+                    "description": "VNF Unique Identifier"
+                },
+                "version":{
+                    "type": "string",
+                    "description": "Version of VNF"
+                },
+                "name" : {
+                     "type": "string",
+                    "description": "VNF Name"
+                },
+                "description": {
+                    "type": "string",
+                    "description": "VNF description"
+                },
+                "provider": {
+                    "type" : "string",
+                    "description": "VNF Provider"
+                }
+            }
+        }        
+    }
+}

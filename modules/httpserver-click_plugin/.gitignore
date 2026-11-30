@@ -1,0 +1,4 @@
+obj/
+autogen/
+*.so
+usr.manifest
