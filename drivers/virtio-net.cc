@@ -17,6 +17,7 @@
 #include <osv/mmu.hh>
 
 #include <string>
+#include <vector>
 #include <string.h>
 #include <map>
 #include <errno.h>
@@ -60,6 +61,7 @@ using namespace memory;
 
 extern bool opt_maxnic;
 extern int maxnic;
+extern std::vector<std::string> opt_plain_ifaces;   // --plain-iface (loader.cc)
 
 namespace virtio {
 
@@ -932,6 +934,23 @@ void net::txq::gc()
 u64 net::get_driver_features()
 {
     auto base = virtio_driver::get_driver_features();
+    // NICs named in --plain-iface negotiate no checksum, TSO/UFO or ECN
+    // offloads.  With offloads the host hands over frames with partial
+    // checksums or 64 KB TSO/UFO frames, and expects the same back: fine for
+    // OSv's own stack, wrong for a packet processor (Click) that forwards
+    // frames as they are.  Without them the host completes and segments
+    // frames, and OSv's stack computes its checksums (if_hwassist = 0).
+    // Called from init() (_pre_init), before _id is set: this NIC will be
+    // eth<_instance>.
+    auto name = "eth" + std::to_string(_instance);
+    for (auto& n : opt_plain_ifaces) {
+        if (n == name) {
+            net_i("%s: no offloads (--plain-iface)", name.c_str());
+            return base | (1 << VIRTIO_NET_F_MAC)
+                        | (1 << VIRTIO_NET_F_MRG_RXBUF)
+                        | (1 << VIRTIO_NET_F_STATUS);
+        }
+    }
     return (base | (1 << VIRTIO_NET_F_MAC)        \
                  | (1 << VIRTIO_NET_F_MRG_RXBUF)  \
                  | (1 << VIRTIO_NET_F_STATUS)     \

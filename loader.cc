@@ -177,6 +177,7 @@ static std::chrono::nanoseconds boot_delay;
 std::vector<mntent> opt_mount_fs;
 bool opt_maxnic = false;
 int maxnic;
+std::vector<std::string> opt_plain_ifaces;   // read by drivers/virtio-net.cc
 bool opt_pci_disabled = false;
 #if CONF_drivers_ena
 bool opt_ena_llq = false;
@@ -226,6 +227,10 @@ static void usage()
         "  --ip=arg              set static IP on NIC\n"
         "  --dhcp-iface=arg      run DHCP only on these NICs (comma separated,\n"
         "                        may repeat); other NICs come up without an IP\n"
+        "  --plain-iface=arg     virtio NICs that negotiate no offloads with the\n"
+        "                        host (comma separated, may repeat): frames are\n"
+        "                        complete on the wire, as packet processors\n"
+        "                        such as Click need\n"
         "  --defaultgw=arg       set default gateway address\n"
         "  --nameserver=arg      set nameserver address\n"
 #endif
@@ -400,6 +405,14 @@ static void parse_options(int loader_argc, char** loader_argv)
             std::vector<std::string> names;
             osv::split(names, v, ",", true);
             opt_dhcp_ifaces.insert(opt_dhcp_ifaces.end(), names.begin(), names.end());
+        }
+    }
+
+    if (options::option_value_exists(options_values, "plain-iface")) {
+        for (auto& v : options::extract_option_values(options_values, "plain-iface")) {
+            std::vector<std::string> names;
+            osv::split(names, v, ",", true);
+            opt_plain_ifaces.insert(opt_plain_ifaces.end(), names.begin(), names.end());
         }
     }
 
