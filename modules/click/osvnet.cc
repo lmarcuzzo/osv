@@ -374,13 +374,8 @@ static mbuf* make_mbuf(osvnet_port* p, const unsigned char* data, uint32_t len)
                     len, 0, p->ifp, nullptr);
 }
 
-int osvnet_device_tx(osvnet_port* p, const unsigned char* data, uint32_t len)
+static int device_tx_mbuf(osvnet_port* p, mbuf* m)
 {
-    mbuf* m = make_mbuf(p, data, len);
-    if (!m) {
-        p->dev_tx_errors.fetch_add(1, std::memory_order_relaxed);
-        return -ENOBUFS;
-    }
     int r = p->orig_transmit(p->ifp, m);
     if (r) {
         p->dev_tx_errors.fetch_add(1, std::memory_order_relaxed);
@@ -388,6 +383,33 @@ int osvnet_device_tx(osvnet_port* p, const unsigned char* data, uint32_t len)
     }
     p->dev_tx.fetch_add(1, std::memory_order_relaxed);
     return 0;
+}
+
+int osvnet_device_tx_frame(osvnet_port* p, void* cookie,
+                           const unsigned char* data, uint32_t len)
+{
+    auto v = reinterpret_cast<uintptr_t>(cookie);
+    if (!cookie || (v & 1)) {
+        return -EOPNOTSUPP;         // copied frame (malloc cookie): not an mbuf
+    }
+    // The frame's own mbuf (one mbuf, from osvnet_burst): point it at the
+    // bytes to send, which lie within the frame it held, and hand it over.
+    mbuf* m = static_cast<mbuf*>(cookie);
+    m->m_hdr.mh_data = reinterpret_cast<caddr_t>(const_cast<unsigned char*>(data));
+    m->m_hdr.mh_len = len;
+    m->M_dat.MH.MH_pkthdr.len = len;
+    m->M_dat.MH.MH_pkthdr.csum_flags = 0;   // receive-side flags mean nothing on transmit
+    return device_tx_mbuf(p, m);
+}
+
+int osvnet_device_tx(osvnet_port* p, const unsigned char* data, uint32_t len)
+{
+    mbuf* m = make_mbuf(p, data, len);
+    if (!m) {
+        p->dev_tx_errors.fetch_add(1, std::memory_order_relaxed);
+        return -ENOBUFS;
+    }
+    return device_tx_mbuf(p, m);
 }
 
 int osvnet_host_rx(osvnet_port* p, const unsigned char* data, uint32_t len)

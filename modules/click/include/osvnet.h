@@ -90,6 +90,13 @@ void osvnet_frame_free(void *cookie);
 
 /* Send a frame to the NIC (data is copied).  Returns 0 or -errno. */
 int osvnet_device_tx(osvnet_port *port, const unsigned char *data, uint32_t len);
+/* Send to the NIC, without copying, a frame received with osvnet_burst():
+ * cookie is its frames[i].cookie, and data/len must lie within the bytes it
+ * held.  The frame is handed to the driver (do not free the cookie) unless
+ * -EOPNOTSUPP is returned: then the frame was copied by osvnet_burst() and
+ * the caller keeps it (use osvnet_device_tx).  Returns 0 or -errno. */
+int osvnet_device_tx_frame(osvnet_port *port, void *cookie,
+                           const unsigned char *data, uint32_t len);
 /* Hand a frame to the OSv network stack as if received on this NIC (data is
  * copied).  Returns 0 or -errno. */
 int osvnet_host_rx(osvnet_port *port, const unsigned char *data, uint32_t len);
