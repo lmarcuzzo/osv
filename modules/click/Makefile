@@ -40,9 +40,14 @@ $(CLICK_BUILD)/config.status: $(CLICK_SRC)/configure
 		$(CLICK_CONFIGURE_FLAGS) > $(module_out)/click-configure.log 2>&1 \
 		|| { tail -30 $(module_out)/click-configure.log; exit 1; }, CONFIGURE click)
 
+# AUTOCONF=: keeps Click's Makefile from regenerating the committed configure
+# when a fresh checkout leaves configure.in with a newer timestamp (it would
+# use the host's autoconf and then rerun configure).
+CLICK_MAKE := OSV_SDK=$(src) $(MAKE) AUTOCONF=:
+
 $(module_out)/click: $(CLICK_BUILD)/config.status $(module_out)/libosvnet.so FORCE
-	$(call quiet, { $(MAKE) -C $(CLICK_BUILD) elemlist && \
-		$(MAKE) -C $(CLICK_BUILD)/userlevel click \
+	$(call quiet, { $(CLICK_MAKE) -C $(CLICK_BUILD) elemlist && \
+		$(CLICK_MAKE) -C $(CLICK_BUILD)/userlevel click \
 		LDFLAGS="$(CLICK_LDFLAGS)"; } > $(module_out)/click-build.log 2>&1 \
 		|| { grep -E "error|Error" $(module_out)/click-build.log | head -30; exit 1; }, MAKE click)
 	$(call very-quiet, cp -f $(CLICK_BUILD)/userlevel/click $@)
