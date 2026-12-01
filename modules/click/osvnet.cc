@@ -11,6 +11,7 @@
 #include <osv/debug.h>
 #include <osv/mutex.h>
 #include <osv/sched.hh>
+#include <lockfree/ring.hh>
 
 #include <bsd/porting/netport.h>
 #include <bsd/sys/sys/param.h>
@@ -82,9 +83,76 @@ private:
     std::atomic<unsigned> _count{0};
 };
 
+// Queue of frames from producers (driver receive thread, or socket threads
+// sending through the stack) to Click.  The device receive queue has a single
+// producer and a single consumer, so it uses OSv's lock-free ring_spsc (the
+// one behind its net channels); the host queue keeps the locked ring.
+//
+// Producers run inside produce_begin()/produce_end(), which also cover the
+// notify call after the push; deactivate() clears the active flag and waits
+// until no producer is inside, so after it no frame is queued and no notify
+// callback (into a Click element about to be destroyed) is running.
+class frame_queue {
+public:
+    static constexpr unsigned spsc_max = 4096;
+    void init(unsigned qsize, bool single_producer) {
+        unsigned n = 1;
+        while (n < qsize && n < spsc_max) {
+            n <<= 1;
+        }
+        _single = single_producer;
+        _cap = n;
+        if (!_single) {
+            _locked.init(n);
+        }
+        // The spsc ring is empty here: deactivate() + drain ran at the last stop.
+    }
+    void produce_begin() { _producers.fetch_add(1, std::memory_order_seq_cst); }
+    void produce_end() { _producers.fetch_sub(1, std::memory_order_release); }
+    bool push(mbuf* m, const std::atomic<bool>& active) {
+        if (!_single) {
+            return _locked.push(m, active);
+        }
+        return active.load(std::memory_order_seq_cst) && _spsc.size() < _cap && _spsc.push(m);
+    }
+    mbuf* pop() {
+        if (!_single) {
+            return _locked.pop();
+        }
+        mbuf* m;
+        return _spsc.pop(m) ? m : nullptr;
+    }
+    // The fence pairs a producer's waiter store with the consumer's pop (see
+    // hook_input and osvnet_burst): ring_spsc::size() loads are relaxed.
+    unsigned size() const {
+        if (!_single) {
+            return _locked.size();
+        }
+        std::atomic_thread_fence(std::memory_order_seq_cst);
+        return _spsc.size();
+    }
+    unsigned capacity() const { return _cap; }
+    void deactivate(std::atomic<bool>& active) {
+        if (_single) {
+            active.store(false, std::memory_order_seq_cst);
+        } else {
+            _locked.deactivate(active);
+        }
+        while (_producers.load(std::memory_order_seq_cst)) {
+            sched::thread::yield();
+        }
+    }
+private:
+    bool _single = false;
+    unsigned _cap = 1024;
+    std::atomic<int> _producers{0};
+    mbuf_ring _locked;
+    ring_spsc<mbuf*, unsigned, spsc_max> _spsc;
+};
+
 struct queue_state {
     std::atomic<bool> active{false};
-    mbuf_ring ring;
+    frame_queue ring;
     osvnet_notify_fn notify = nullptr;
     void* arg = nullptr;
     std::atomic<uint64_t> queued{0}, dropped{0};
@@ -124,18 +192,19 @@ osvnet_port* port_of(struct ifnet* ifp)
 
 bool enqueue(osvnet_port* p, queue_state& qs, mbuf* m)
 {
+    qs.ring.produce_begin();
     if (!qs.ring.push(m, qs.active)) {
+        qs.ring.produce_end();
         qs.dropped.fetch_add(1, std::memory_order_relaxed);
         m_freem(m);
         return false;
     }
     qs.queued.fetch_add(1, std::memory_order_relaxed);
-    // notify/arg are cleared only after a capture stop, under ports_lock;
-    // read them once.
-    osvnet_notify_fn fn = qs.notify;
-    if (fn) {
+    // Still inside produce_begin/end: a capture stop waits for this call.
+    if (osvnet_notify_fn fn = qs.notify) {
         fn(qs.arg);
     }
+    qs.ring.produce_end();
     return true;
 }
 
@@ -193,7 +262,7 @@ int hook_transmit(struct ifnet* ifp, struct mbuf* m)
     return p->orig_transmit(ifp, m);
 }
 
-void drain(mbuf_ring& ring)
+void drain(frame_queue& ring)
 {
     while (mbuf* m = ring.pop()) {
         m_freem(m);
@@ -255,7 +324,7 @@ void osvnet_close(osvnet_port* p)
         return;
     }
     for (int q = 0; q < 2; q++) {
-        p->q[q].active.store(false, std::memory_order_release);
+        p->q[q].ring.deactivate(p->q[q].active);
         wake_waiter(p->q[q]);
     }
     struct ifnet* ifp = p->ifp;
@@ -311,7 +380,7 @@ int osvnet_capture_start(osvnet_port* p, enum osvnet_queue q, unsigned qsize,
     if (qs.active.load()) {
         return -EBUSY;
     }
-    qs.ring.init(qsize ? qsize : 1024);
+    qs.ring.init(qsize ? qsize : 1024, q == OSVNET_DEVICE_RX);
     qs.notify = notify;
     qs.arg = arg;
     qs.active.store(true, std::memory_order_release);
@@ -322,7 +391,7 @@ void osvnet_capture_stop(osvnet_port* p, enum osvnet_queue q)
 {
     SCOPE_LOCK(ports_lock);
     queue_state& qs = p->q[q];
-    qs.ring.deactivate(qs.active);   // no push can start after this
+    qs.ring.deactivate(qs.active);   // no producer inside after this
     wake_waiter(qs);
     qs.notify = nullptr;
     drain(qs.ring);
