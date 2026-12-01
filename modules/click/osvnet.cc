@@ -40,13 +40,17 @@ public:
         while (n < qsize) {
             n <<= 1;
         }
+        SCOPE_LOCK(_lock);
         _slots.assign(n, nullptr);
         _mask = n - 1;
         _head = _tail = 0;
+        _count.store(0, std::memory_order_seq_cst);
     }
-    bool push(mbuf* m) {
+    // Pushes only while *active, tested under the ring lock: a capture stop
+    // (deactivate) cannot slip between the test and the push.
+    bool push(mbuf* m, const std::atomic<bool>& active) {
         SCOPE_LOCK(_lock);
-        if (_tail - _head > _mask) {
+        if (!active.load(std::memory_order_relaxed) || _tail - _head > _mask) {
             return false;
         }
         _slots[_tail++ & _mask] = m;
@@ -61,6 +65,11 @@ public:
         mbuf* m = _slots[_head++ & _mask];
         _count.store(_tail - _head, std::memory_order_seq_cst);
         return m;
+    }
+    // Clears *active under the ring lock (see push).
+    void deactivate(std::atomic<bool>& active) {
+        SCOPE_LOCK(_lock);
+        active.store(false, std::memory_order_release);
     }
     // Lock-free reads: usable in a wait_until() predicate, which must not sleep.
     unsigned size() const { return _count.load(std::memory_order_seq_cst); }
@@ -115,14 +124,17 @@ osvnet_port* port_of(struct ifnet* ifp)
 
 bool enqueue(osvnet_port* p, queue_state& qs, mbuf* m)
 {
-    if (!qs.ring.push(m)) {
+    if (!qs.ring.push(m, qs.active)) {
         qs.dropped.fetch_add(1, std::memory_order_relaxed);
         m_freem(m);
         return false;
     }
     qs.queued.fetch_add(1, std::memory_order_relaxed);
-    if (qs.notify) {
-        qs.notify(qs.arg);
+    // notify/arg are cleared only after a capture stop, under ports_lock;
+    // read them once.
+    osvnet_notify_fn fn = qs.notify;
+    if (fn) {
+        fn(qs.arg);
     }
     return true;
 }
@@ -310,7 +322,7 @@ void osvnet_capture_stop(osvnet_port* p, enum osvnet_queue q)
 {
     SCOPE_LOCK(ports_lock);
     queue_state& qs = p->q[q];
-    qs.active.store(false, std::memory_order_release);
+    qs.ring.deactivate(qs.active);   // no push can start after this
     wake_waiter(qs);
     qs.notify = nullptr;
     drain(qs.ring);
